@@ -32,7 +32,9 @@ def solve_normal_captcha(agent):
 def solve_recaptcha_v2(agent):
     agent.open_recaptcha_grid()
 
-    for incercare in range(1, 7):
+    incercare = 0
+    sarite = 0
+    while incercare < 6 and sarite < 5:
         if agent.recaptcha_solved():
             break
         if not agent.recaptcha_grid_visible():
@@ -44,7 +46,7 @@ def solve_recaptcha_v2(agent):
             size = 4
 
         grid_path, obiect = agent.extract_recaptcha_grid("poze/grid_crop.png")
-        print(f"Încercarea {incercare}: grilă {size}x{size}, obiect cerut '{obiect}'")
+        print(f"Grilă {size}x{size}, obiect cerut '{obiect}'")
 
         grid_img = cv2.imread(grid_path)
         positions = solve_site_grid(grid_img, obiect, size)
@@ -53,9 +55,13 @@ def solve_recaptcha_v2(agent):
             positions = solve_grid(grid_img, obiect)
             print(f"Modelul antrenat pe grile a ales: {positions}")
         if positions is None or (size == 3 and len(positions) == 0):
+            # Obiect pe care nu il stie niciun model: cerem alta grila, fara sa pierdem o incercare
+            print("Obiect necunoscut, cer altă grilă.")
+            sarite = sarite + 1
             agent.reload_recaptcha()
             continue
-        print(f"Poziții alese: {positions}")
+        incercare = incercare + 1
+        print(f"Încercarea {incercare}, poziții alese: {positions}")
 
         agent.click_recaptcha_tiles(positions)
 
@@ -78,10 +84,14 @@ def solve_recaptcha_v2(agent):
 
 
 def solve_mt_captcha(agent):
-    for incercare in range(1, 4):
+    for incercare in range(1, 9):
         path = agent.extract_mt_captcha("poze/mt_crop.png")
         text = read_text(path)
         print(f"Încercarea {incercare}: text citit {text}")
+        # Textul are doar litere, cel putin 4. Altfel sigur e citit gresit si cerem alta poza
+        if len(text) < 4 or not text.isalpha():
+            agent.reload_mt_captcha()
+            continue
         agent.type_mt_answer(text)
         if agent.mt_solved():
             break
