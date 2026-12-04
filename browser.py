@@ -30,8 +30,6 @@ class BrowserAgent:
         # Deschidem un tab nou cu dimensiunea 1280x800 pixeli
         self.page = self.browser.new_page(viewport={"width": 1280, "height": 800})
 
-    # --- NAVIGARE SI ACTIUNI SIMPLE ---
-
     def open(self, url, wait_ms=3000):
         # Intram pe adresa web si asteptam sa se incarce continutul
         self.page.goto(url, wait_until="domcontentloaded")
@@ -75,7 +73,6 @@ class BrowserAgent:
 
         return found
 
-    # --- EXTRAGERE POZE SI INTREBARI ---
 
     def extract_normal_captcha(self, out_path="poze/normal_crop.png"):
         # Gasim prima poza din formular, asteptam sa apara si ii facem screenshot
@@ -104,7 +101,6 @@ class BrowserAgent:
         box.screenshot(path=out_path)
         return out_path
 
-    # --- RECAPTCHA V2 (GRILA 3x3) ---
 
     def open_recaptcha_grid(self):
         # Daca e deja rezolvat sau grila e deja pe ecran, nu mai apasam nimic
@@ -164,7 +160,6 @@ class BrowserAgent:
         challenge_frame.locator("#recaptcha-verify-button").click()
         self.page.wait_for_timeout(2000)
 
-    # --- TRIMITERE RASPUNS SI ACTIUNI SPECIALE ---
 
     def submit_answer(self, answer_text):
         # Scriem raspunsul in casuta de text si apasam butonul Check
@@ -199,7 +194,6 @@ class BrowserAgent:
             real_y = box["y"] + rel_y
             self.click(real_x, real_y)
 
-    # --- VERIFICARE SI INCHIDERE ---
 
     def is_passed(self):
         # Verificam daca pe pagina apare mesajul ca am trecut CAPTCHA-ul

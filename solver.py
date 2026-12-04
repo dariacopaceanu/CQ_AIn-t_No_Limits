@@ -4,6 +4,7 @@ import os
 import sys
 
 import cv2
+import ddddocr
 import torch
 import torch.nn as nn
 from torchvision import models
@@ -29,6 +30,15 @@ def split_grid(grid):
             tile = grid[y:y + TILE, x:x + TILE]
             tiles.append(tile)
     return tiles
+
+
+def read_text(image_path):
+    ocr = ddddocr.DdddOcr(show_ad=False)
+    f = open(image_path, "rb")
+    data = f.read()
+    f.close()
+    text = ocr.classification(data)
+    return text.upper()
 
 
 def find_object(text):

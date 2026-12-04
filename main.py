@@ -1,6 +1,6 @@
 import cv2
 from browser import BrowserAgent, solve_day_question
-from solver import solve_grid
+from solver import solve_grid, read_text
 
 
 def main():
@@ -21,7 +21,18 @@ def main():
             except Exception as e:
                 print("[Text Captcha] Eroare:", e)
 
-        # 2. ReCaptcha V2 (integrat cu solver.py)
+        # 2. Normal Captcha
+        if "Normal Captcha" in demo_links:
+            try:
+                agent.open(demo_links["Normal Captcha"])
+                path = agent.extract_normal_captcha("poze/normal_crop.png")
+                text = read_text(path)
+                agent.submit_answer(text)
+                print(f"[Normal Captcha] Text citit: {text} | PASS?: {agent.is_passed()}")
+            except Exception as e:
+                print("[Normal Captcha] Eroare:", e)
+
+        # 3. ReCaptcha V2 (integrat cu solver.py)
         if "ReCaptcha V2" in demo_links:
             try:
                 agent.open(demo_links["ReCaptcha V2"], wait_ms=4000)
