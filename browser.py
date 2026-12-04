@@ -1,5 +1,6 @@
 from playwright.sync_api import sync_playwright
 
+# Lista cu cele 8 tipuri de CAPTCHA pe care le cautam pe site
 TARGET_CAPTCHAS = [
     "Normal Captcha",
     "Click Captcha",
@@ -11,84 +12,118 @@ TARGET_CAPTCHAS = [
     "MT Captcha",
 ]
 
+# Zilele saptamanii in ordine, ca sa putem calcula "ieri" si "maine"
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
 class BrowserAgent:
     def __init__(self, headless=False):
+        # Pornim Playwright (motorul care controleaza browserul in locul nostru)
         self.pw = sync_playwright().start()
-        self.browser = self.pw.chromium.launch(headless=headless, args=["--force-device-scale-factor=1"])
+
+        # Deschidem Chrome (headless=False inseamna ca vedem fereastra pe ecran)
+        self.browser = self.pw.chromium.launch(
+            headless=headless,
+            args=["--force-device-scale-factor=1"]
+        )
+
+        # Deschidem un tab nou cu dimensiunea 1280x800 pixeli
         self.page = self.browser.new_page(viewport={"width": 1280, "height": 800})
 
-    # ================= NAVIGARE & ACȚIUNI DE BAZĂ =================
+    # --- NAVIGARE SI ACTIUNI SIMPLE ---
+
     def open(self, url, wait_ms=3000):
+        # Intram pe adresa web si asteptam sa se incarce continutul
         self.page.goto(url, wait_until="domcontentloaded")
         self.page.wait_for_timeout(wait_ms)
 
     def screenshot(self, path="poze/current.png"):
+        # Facem o poza la tot ecranul din browser
         self.page.screenshot(path=path)
         return path
 
     def click(self, x, y):
+        # Dam click cu mouse-ul exact la coordonatele (x, y) si asteptam putin
         self.page.mouse.click(x, y)
         self.page.wait_for_timeout(800)
 
     def type_text(self, text):
+        # Scriem textul litera cu litera, ca un om (50 ms intre taste)
         self.page.keyboard.type(text, delay=50)
 
     def find_demo_links(self):
-        """Caută dinamic toate cele 8 linkuri din pagina 2captcha.com/demo/."""
-        links = self.page.eval_on_selector_all(
-            "a[href]",
-            "els => els.map(e => ({text: (e.innerText || '').trim(), href: e.href}))"
-        )
+        # Cautam toate linkurile (etichetele <a>) din pagina
         found = {}
-        for item in links:
-            clean_text = item["text"].replace(" ", "").lower()
+        all_links = self.page.locator("a[href]").all()
+
+        for link in all_links:
+            text = link.inner_text().strip()
+            href = link.get_attribute("href")
+            if not href:
+                continue
+
+            # Scoatem spatiile si facem totul cu litere mici ca sa comparam usor
+            clean_text = text.replace(" ", "").lower()
+
             for name in TARGET_CAPTCHAS:
-                if name.replace(" ", "").lower() in clean_text and name not in found:
-                    found[name] = item["href"]
+                clean_name = name.replace(" ", "").lower()
+                if clean_name in clean_text and name not in found:
+                    # Daca linkul e relativ (incepe cu /), ii punem site-ul in fata
+                    if href.startswith("/"):
+                        href = "https://2captcha.com" + href
+                    found[name] = href
+
         return found
 
-    # ================= EXTRAGERE CAPTCHA =================
+    # --- EXTRAGERE POZE SI INTREBARI ---
+
     def extract_normal_captcha(self, out_path="poze/normal_crop.png"):
+        # Gasim prima poza din formular, asteptam sa apara si ii facem screenshot
         img = self.page.locator("form img").first
         img.wait_for(state="visible", timeout=5000)
         img.screenshot(path=out_path)
         return out_path
 
     def extract_text_question(self):
+        # Citim textul intrebarii (ex: "If tomorrow is Saturday...")
         label = self.page.locator("label[for*='captcha' i], form label").first
         label.wait_for(state="visible", timeout=5000)
         return label.inner_text().strip()
 
     def extract_rotate_captcha(self, out_path="poze/rotate_crop.png"):
+        # Facem poza imaginii care trebuie rotita
         img = self.page.locator("form img, [class*='rotate' i] img").first
         img.wait_for(state="visible", timeout=5000)
         img.screenshot(path=out_path)
         return out_path
 
     def extract_click_captcha(self, out_path="poze/click_crop.png"):
+        # Facem poza imaginii pe care trebuie sa dam click
         box = self.page.locator("form img").first
         box.wait_for(state="visible", timeout=5000)
         box.screenshot(path=out_path)
         return out_path
 
-    # ================= RECAPTCHA V2 (GRILĂ 3x3) =================
+    # --- RECAPTCHA V2 (GRILA 3x3) ---
+
     def open_recaptcha_grid(self):
-        """Dă click pe bifa 'I'm not a robot' ca să deschidă grila 3x3."""
+        # Daca e deja rezolvat sau grila e deja pe ecran, nu mai apasam nimic
         if self.recaptcha_solved() or self.recaptcha_grid_visible():
             return
+
+        # Intram in mini-pagina (iframe) unde sta casuta "I'm not a robot" si dam click
         anchor_frame = self.page.frame_locator("iframe[title='reCAPTCHA']")
         anchor_frame.locator("#recaptcha-anchor").click()
         self.page.wait_for_timeout(3000)
 
     def recaptcha_solved(self):
+        # Verificam daca casuta are bifa verde (aria-checked == "true")
         anchor_frame = self.page.frame_locator("iframe[title='reCAPTCHA']")
         checked = anchor_frame.locator("#recaptcha-anchor").get_attribute("aria-checked")
         return checked == "true"
 
     def recaptcha_grid_visible(self):
+        # Verificam daca fereastra cu patratele 3x3 este vizibila pe ecran
         challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
         try:
             return challenge_frame.locator("td.rc-imageselect-tile").first.is_visible()
@@ -96,79 +131,99 @@ class BrowserAgent:
             return False
 
     def recaptcha_tile_count(self):
+        # Numaram cate patrate sunt in grila (9 pentru 3x3, 16 pentru 4x4)
         challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
         return challenge_frame.locator("td.rc-imageselect-tile").count()
 
     def reload_recaptcha(self):
+        # Apasam butonul de refresh (sageata rotunda) ca sa primim alta grila
         challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
         challenge_frame.locator("#recaptcha-reload-button").click()
         self.page.wait_for_timeout(2500)
 
     def extract_recaptcha_grid(self, out_path="poze/grid_crop.png"):
-        """
-        Extrage numele obiectului cerut (ex. 'car', 'traffic lights')
-        și salvează poza grilei 3x3 în out_path.
-        """
+        # Citim ce obiect ne cere Google (ex: "bus", "car") si salvam poza grilei
         challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
-        obiect = challenge_frame.locator(".rc-imageselect-desc strong, .rc-imageselect-desc-no-canonical strong").first.inner_text().strip()
+        selector_text = ".rc-imageselect-desc strong, .rc-imageselect-desc-no-canonical strong"
+        obiect = challenge_frame.locator(selector_text).first.inner_text().strip()
+
         grid = challenge_frame.locator("table.rc-imageselect-table-33, table").first
         grid.wait_for(state="visible", timeout=5000)
         grid.screenshot(path=out_path)
         return out_path, obiect
 
     def click_recaptcha_tiles(self, positions):
-        """
-        Primește lista de poziții [0..8] de la solve_grid(),
-        dă click pe pătratele respective și apasă Verify.
-        """
+        # Dam click pe fiecare patrat ales de AI (ex: [0, 4, 7]), apoi pe VERIFY
         challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
         tiles = challenge_frame.locator("td.rc-imageselect-tile")
+
         for pos in positions:
             tiles.nth(pos).click()
             self.page.wait_for_timeout(400)
+
         challenge_frame.locator("#recaptcha-verify-button").click()
         self.page.wait_for_timeout(2000)
 
-    # ================= INTERACȚIUNE & REZOLVARE =================
+    # --- TRIMITERE RASPUNS SI ACTIUNI SPECIALE ---
+
     def submit_answer(self, answer_text):
+        # Scriem raspunsul in casuta de text si apasam butonul Check
         inp = self.page.locator("input[placeholder*='answer' i], input[type='text']").first
         inp.fill(answer_text)
         self.click_check()
 
     def click_check(self):
+        # Apasam butonul "Check" de pe site
         self.page.locator("button:has-text('Check')").first.click(timeout=5000)
         self.page.wait_for_timeout(2000)
 
     def rotate_step(self, direction="right", times=1):
+        # Apasam butonul de rotire stanga (0) sau dreapta (1) de cate ori trebuie
         buttons = self.page.locator("form button").all()
-        idx = 0 if direction == "left" else 1
+        if direction == "left":
+            idx = 0
+        else:
+            idx = 1
+
         if len(buttons) > idx:
             for _ in range(times):
                 buttons[idx].click()
                 self.page.wait_for_timeout(400)
 
     def click_on_captcha_image(self, rel_x, rel_y):
+        # Calculam pozitia reala pe ecran pornind de la coltul pozei + (rel_x, rel_y)
         img = self.page.locator("form img").first
         box = img.bounding_box()
         if box:
-            self.click(box["x"] + rel_x, box["y"] + rel_y)
+            real_x = box["x"] + rel_x
+            real_y = box["y"] + rel_y
+            self.click(real_x, real_y)
 
-    # ================= VERIFICARE REZULTAT =================
+    # --- VERIFICARE SI INCHIDERE ---
+
     def is_passed(self):
+        # Verificam daca pe pagina apare mesajul ca am trecut CAPTCHA-ul
         text = self.page.locator("body").inner_text().lower()
         return "captcha is passed successfully" in text
 
     def close(self):
+        # Inchidem browserul si oprim Playwright
         self.browser.close()
         self.pw.stop()
 
 
 def solve_day_question(question):
+    # Rezolva intrebari de tipul "If tomorrow is Saturday, what day is today?"
     q = question.lower()
-    for i, day in enumerate(DAYS):
+
+    for i in range(len(DAYS)):
+        day = DAYS[i]
         if day in q:
             if "tomorrow" in q:
+                # Daca maine e ziua i, azi e ziua anterioara (i - 1)
                 return DAYS[(i - 1) % 7].capitalize()
             if "yesterday" in q:
+                # Daca ieri a fost ziua i, azi e ziua urmatoare (i + 1)
                 return DAYS[(i + 1) % 7].capitalize()
+
     return "Friday"
