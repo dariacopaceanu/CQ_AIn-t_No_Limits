@@ -1,6 +1,6 @@
 import cv2
-from browser import BrowserAgent, solve_day_question
-from solver import solve_grid, solve_site_grid, solve_click, read_text, upright_score
+from browser import BrowserAgent
+from solver import answer_question, solve_grid, solve_site_grid, solve_click, read_text, upright_score
 
 
 def main():
@@ -15,7 +15,7 @@ def main():
             try:
                 agent.open(demo_links["Text Captcha"])
                 q = agent.extract_text_question()
-                ans = solve_day_question(q)
+                ans = answer_question(q)
                 agent.submit_answer(ans)
                 print(f"[Text Captcha] Intrebare: {q} -> Raspuns: {ans} | PASS?: {agent.is_passed()}")
             except Exception as e:

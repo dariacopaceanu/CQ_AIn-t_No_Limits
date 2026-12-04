@@ -12,9 +12,6 @@ TARGET_CAPTCHAS = [
     "MT Captcha",
 ]
 
-# Zilele saptamanii in ordine, ca sa putem calcula "ieri" si "maine"
-DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-
 
 class BrowserAgent:
     def __init__(self, headless=False):
@@ -166,8 +163,12 @@ class BrowserAgent:
     def recaptcha_new_images(self):
         # La unele grile, in locul patratelor apasate apar poze noi
         challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
-        text = challenge_frame.locator(".rc-imageselect-instructions").first.inner_text()
-        return "none left" in text
+        try:
+            text = challenge_frame.locator(".rc-imageselect-instructions").first.inner_text(timeout=3000)
+            return "none left" in text.lower()
+        except Exception:
+            # Fereastra cu grila a disparut intre timp
+            return False
 
 
     def extract_mt_captcha(self, out_path="poze/mt_crop.png"):
@@ -186,8 +187,12 @@ class BrowserAgent:
 
     def mt_solved(self):
         # Cand textul e corect, MTCaptcha pune un cod intr-un camp ascuns din pagina
-        token = self.page.locator("input.mtcaptcha-verifiedtoken").first.input_value()
-        return token != ""
+        try:
+            token = self.page.locator("input.mtcaptcha-verifiedtoken").first.input_value(timeout=3000)
+            return token != ""
+        except Exception:
+            # Campul ascuns nu e inca in pagina
+            return False
 
     def reload_mt_captcha(self):
         # Cerem alta poza cu text
@@ -199,8 +204,10 @@ class BrowserAgent:
     def click_turnstile(self):
         # Dam click pe casuta "Verify you are human" din widgetul Cloudflare
         box = self.page.locator("#cf-turnstile").bounding_box()
-        self.click(box["x"] + 30, box["y"] + box["height"] / 2)
-        self.page.wait_for_timeout(5000)
+        # Daca widgetul nu s-a incarcat, box e None si nu avem pe ce da click
+        if box:
+            self.click(box["x"] + 30, box["y"] + box["height"] / 2)
+            self.page.wait_for_timeout(5000)
 
 
     def submit_answer(self, answer_text):
@@ -246,20 +253,3 @@ class BrowserAgent:
         # Inchidem browserul si oprim Playwright
         self.browser.close()
         self.pw.stop()
-
-
-def solve_day_question(question):
-    # Rezolva intrebari de tipul "If tomorrow is Saturday, what day is today?"
-    q = question.lower()
-
-    for i in range(len(DAYS)):
-        day = DAYS[i]
-        if day in q:
-            if "tomorrow" in q:
-                # Daca maine e ziua i, azi e ziua anterioara (i - 1)
-                return DAYS[(i - 1) % 7].capitalize()
-            if "yesterday" in q:
-                # Daca ieri a fost ziua i, azi e ziua urmatoare (i + 1)
-                return DAYS[(i + 1) % 7].capitalize()
-
-    return "Friday"
