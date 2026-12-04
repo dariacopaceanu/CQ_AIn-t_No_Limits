@@ -58,7 +58,7 @@ def solve_recaptcha_v2(agent):
     incercare = 0
     sarite = 0
     poze_noi = False
-    while incercare < 8 and sarite < 5:
+    while incercare < 12 and sarite < 5:
         if agent.recaptcha_solved():
             break
         if not agent.recaptcha_grid_visible():

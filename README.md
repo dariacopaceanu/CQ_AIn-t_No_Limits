@@ -19,11 +19,8 @@ Programul deschide https://2captcha.com/demo/, intră pe rând pe cele 8 pagini 
 
    Dacă Ollama e instalat dar nu e pornit, `main.py` îl pornește singur.
 
-4. Verificare că totul e pregătit (nu instalează nimic):
-
-       python check_setup.py
-
-Modelul antrenat pe grile e în repo: `models/grid_model.pt` (ConvNeXt-tiny, fp16).
+4. Modelul antrenat pe grile nu e pe git. Se pune de mână în `models/grid_model.pt`
+   sau se antrenează din nou (vezi mai jos).
 
 Detectorul de obiecte, CLIP și Grounding DINO se descarcă singure la prima rulare.
 
@@ -60,19 +57,20 @@ Modelele folosite pe fiecare tip:
 
 ## Antrenarea modelului de grile
 
-Codul e în `training/` și a fost rulat pe Kaggle, cu GPU (vezi `training/kaggle_train.ipynb`):
+    python train_classifier.py data/labels.csv
+    python train_classifier.py data/labels.csv convnext_tiny
 
-    python prepare_data.py --data_dir "<folderul cu grile>" --out_dir .
-    python train.py --arch convnext_tiny --real_aug --epochs 10 --lr 1e-4 --out models/grid_convnext.pt
-    python test.py --ckpt models/grid_convnext.pt
+Fișierul csv are câte o linie pentru fiecare grilă 3x3: `path`, `obiect`, `positives`
+(pătratele corecte, de la 0 la 8, despărțite prin spațiu). Poate avea în schimb coloana
+`instruction`, cu textul întreg al cerinței.
 
-- `prepare_data.py` – citește grilele și cerințele, face împărțirea train / val / test (`splits.csv`, `classes.json`)
-- `train.py` – antrenează modelul și salvează lângă el curbele de învățare: `*.history.csv` și `*.curves.png`
-- `test.py` – acuratețea pe pătrat și pe grilă exactă, pe fiecare obiect
-- `finetune_clip_3x3.py`, `solver_clip.py` – varianta cu CLIP fine-tuned, cu vocabular deschis
-- `collect_real.py` – strânge și etichetează grile reale de pe site, pentru evaluare
+Scriptul salvează în `models/`:
 
-Modelul din `models/` a fost antrenat cu `--arch convnext_tiny --real_aug`, apoi convertit la fp16.
+- modelul cu cele mai multe grile corecte la validare (`grid_model.pt` sau `grid_convnext.pt`);
+- curbele de învățare: `curbe_<arhitectura>.png` și `curbe_<arhitectura>.csv`
+  (loss la antrenare și validare, grile corecte la validare, pe epoci).
+
+Atenție: scriptul suprascrie modelul existent din `models/`.
 
 Un model poate fi încercat pe o singură grilă cu:
 
@@ -83,6 +81,5 @@ Un model poate fi încercat pe o singură grilă cu:
 - `main.py` – orchestratorul, agenții pe tipuri și tabelul cu rezultate
 - `browser.py` – tot ce ține de browser (Playwright)
 - `solver.py` – modelele: grile, text, rotire, click, visual grounding, modelul de limbaj
-- `common.py` – funcțiile modelului de grile folosite la rulare
-- `check_setup.py` – verifică pachetele, modelul, Ollama și browserul
-- `training/` – codul de antrenare
+- `common.py` – setul de date și funcțiile folosite la antrenare
+- `train_classifier.py` – antrenarea modelului de grile și curbele de învățare

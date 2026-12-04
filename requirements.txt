@@ -8,11 +8,9 @@
 #        ollama pull phi4-mini
 #    Daca Ollama nu e pornit, main.py il porneste singur
 #
-#    Inainte de prima rulare: python check_setup.py (verifica tot, nu instaleaza nimic)
-#
-# 4. Modelul antrenat pe grile (ConvNeXt-tiny, fp16) e in repo:
+# 4. Modelul antrenat pe grile nu e pe git. Se pune de mana in:
 #        models/grid_model.pt
-#    Codul de antrenare e in training/
+#    sau se antreneaza din nou cu train_classifier.py
 #
 # Detectorul de obiecte, CLIP si Grounding DINO se descarca singure la prima rulare.
 

@@ -35,6 +35,11 @@ ocr = None
 DETECTOR_OBJECTS = ["bicycle", "boat", "bus", "car", "fire hydrant", "motorcycle",
                     "parking meter", "traffic light"]
 detector = None
+# Scorul minim al detectorului pe grilele 4x4 (pe patratele 3x3 ramane 0.35)
+BIG_GRID_SCORE = 0.3
+# Cat din patrat trebuie acoperit de obiect, respectiv cat din obiect trebuie sa cada in patrat
+TILE_PART = 0.15
+BOX_PART = 0.3
 detector_names = None
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -301,7 +306,7 @@ def load_detector():
     detector_names = weights.meta["categories"]
 
 
-def detect(img, name, zoom):
+def detect(img, name, zoom, min_score=0.35):
     if detector is None:
         load_detector()
 
@@ -317,7 +322,7 @@ def detect(img, name, zoom):
     for i in range(len(out["boxes"])):
         label = detector_names[int(out["labels"][i])]
         score = float(out["scores"][i])
-        if label == name and score > 0.35:
+        if label == name and score > min_score:
             box = out["boxes"][i].tolist()
             boxes.append([box[0] / zoom, box[1] / zoom, box[2] / zoom, box[3] / zoom])
     return boxes
@@ -350,14 +355,21 @@ def solve_site_grid(grid_img, obiect, size):
                 positions.append(i)
         return positions
 
-    boxes = detect(grid_img, name, 2)
+    # La 4x4 obiectele sunt mici in poza mare, deci acceptam si detectii mai putin sigure
+    boxes = detect(grid_img, name, 2, BIG_GRID_SCORE)
     for i in range(size * size):
         row = i // size
         col = i % size
         for box in boxes:
             overlap_w = min(box[2], (col + 1) * tile_w) - max(box[0], col * tile_w)
             overlap_h = min(box[3], (row + 1) * tile_h) - max(box[1], row * tile_h)
-            if overlap_w > 0 and overlap_h > 0 and overlap_w * overlap_h > 0.15 * tile_w * tile_h:
+            if overlap_w <= 0 or overlap_h <= 0:
+                continue
+            overlap = overlap_w * overlap_h
+            box_area = (box[2] - box[0]) * (box[3] - box[1])
+            # Luam patratul daca obiectul ocupa o parte din el sau daca o bucata buna
+            # din obiect cade in el (un semafor e subtire si acopera putin din patrat)
+            if overlap > TILE_PART * tile_w * tile_h or overlap > BOX_PART * box_area:
                 if i not in positions:
                     positions.append(i)
     return positions
