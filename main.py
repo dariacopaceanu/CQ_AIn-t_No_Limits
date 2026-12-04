@@ -49,14 +49,16 @@ def solve_recaptcha_v2(agent):
         print(f"Grilă {size}x{size}, obiect cerut '{obiect}'")
 
         grid_img = cv2.imread(grid_path)
+        model_antrenat = False
         positions = solve_site_grid(grid_img, obiect, size)
-        if size == 3 and not positions:
-            # Detectorul nu stie obiectul sau nu a gasit nimic, intreaba modelul antrenat de noi
+        if positions is None and size == 3:
+            # Detectorul nu stie obiectul, alege modelul antrenat de noi
             positions = solve_grid(grid_img, obiect)
+            model_antrenat = True
             print(f"Modelul antrenat pe grile a ales: {positions}")
         if positions is None or (size == 3 and len(positions) == 0):
-            # Obiect pe care nu il stie niciun model: cerem alta grila, fara sa pierdem o incercare
-            print("Obiect necunoscut, cer altă grilă.")
+            # Nu avem ce alege: cerem alta grila, fara sa pierdem o incercare
+            print("Nu am ce alege aici, cer altă grilă.")
             sarite = sarite + 1
             agent.reload_recaptcha()
             continue
@@ -67,7 +69,8 @@ def solve_recaptcha_v2(agent):
 
         if size == 3 and agent.recaptcha_new_images():
             for runda in range(5):
-                agent.page.wait_for_timeout(4000)
+                # Pozele noi apar treptat, in vreo 6 secunde
+                agent.page.wait_for_timeout(7000)
                 grid_path, obiect = agent.extract_recaptcha_grid("poze/grid_crop.png")
                 positions = solve_site_grid(cv2.imread(grid_path), obiect, 3)
                 if not positions:
@@ -76,10 +79,12 @@ def solve_recaptcha_v2(agent):
                 agent.click_recaptcha_tiles(positions)
 
         agent.click_recaptcha_verify()
-        # Dupa NEXT sau dupa o greseala Google pune singur alta grila si mergem mai departe pe ea.
-        # Cerem noi alta doar daca au ramas patrate bifate gresit
-        if not agent.recaptcha_solved() and agent.recaptcha_selection_error():
-            agent.reload_recaptcha()
+        # Dupa NEXT sau cand mai apar poze noi mergem mai departe pe aceeasi grila.
+        # Cerem alta doar daca au ramas patrate bifate gresit sau a ales modelul nostru,
+        # care alege mereu 3 patrate si nu are ce schimba la a doua incercare
+        if not agent.recaptcha_solved() and agent.recaptcha_grid_visible():
+            if model_antrenat or agent.recaptcha_selection_error():
+                agent.reload_recaptcha()
 
     if agent.recaptcha_solved():
         agent.click_check()
