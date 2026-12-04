@@ -28,7 +28,7 @@ def join_grid(tiles):
 
 
 def channel_score(channel):
-    # Poza minus varianta ei incetosata = doar detaliile marunte
+    # Poza minus varianta ei incetosata = doar detaliile marunte.
     blurred = cv2.GaussianBlur(channel, (0, 0), 3)
     detail = channel - blurred
 
@@ -39,15 +39,15 @@ def channel_score(channel):
             values.append(block.std())
 
     # Mediana, nu media: marginile obiectelor apar doar in cateva blocuri,
-    # zgomotul e peste tot
+    # zgomotul e peste tot.
     return np.median(values)
 
 
 def noise_score(tile):
     # Zgomotul din set e colorat si schimba fiecare pixel. Intr-o poza normala
-    # culoarea nu sare de la un pixel la altul, deci masuram cat de mult sare
+    # culoarea nu sare de la un pixel la altul, deci masuram cat de mult sare.
 
-    # In Lab, canalele a si b tin doar culoarea, fara luminozitate
+    # In Lab, canalele a si b tin doar culoarea, fara luminozitate.
     lab = cv2.cvtColor(tile, cv2.COLOR_BGR2LAB)
     lab = lab.astype(np.float32)
 
@@ -56,13 +56,43 @@ def noise_score(tile):
     return float((score_a + score_b) / 2)
 
 
+def denoise(img):
+    score = noise_score(img)
+    if score < THRESHOLD:
+        return img
+
+    # Sub 10 nu se vede nicio diferenta, peste 30 poza iese stearsa.
+    strength = 10 * score
+    if strength < 10:
+        strength = 10
+    if strength > 30:
+        strength = 30
+
+    clean = cv2.fastNlMeansDenoisingColored(img, None, strength, strength, 7, 21)
+    return clean
+
+
+def denoise_grid(grid):
+    # Un screenshot poate avea alta marime si atunci patratele s-ar taia stramb.
+    height = grid.shape[0]
+    width = grid.shape[1]
+    if height != 3 * TILE or width != 3 * TILE:
+        grid = cv2.resize(grid, (3 * TILE, 3 * TILE), interpolation=cv2.INTER_AREA)
+
+    clean_tiles = []
+    for tile in split_grid(grid):
+        clean_tiles.append(denoise(tile))
+    return join_grid(clean_tiles)
+
+
 def main():
     if len(sys.argv) < 3:
-        print("Folosire: python denoise.py intrare.jpg iesire.jpg")
+        print("Folosire: python denoise.py intrare.jpg iesire.jpg [--compare]")
         return
 
     input_path = sys.argv[1]
     output_path = sys.argv[2]
+    compare = len(sys.argv) > 3 and sys.argv[3] == "--compare"
 
     grid = cv2.imread(input_path)
     if grid is None:
@@ -77,7 +107,10 @@ def main():
         else:
             print("patrat", i, "scor", round(score, 2), "curat")
 
-    cv2.imwrite(output_path, join_grid(tiles))
+    clean = denoise_grid(grid)
+    if compare:
+        clean = np.hstack([grid, clean])
+    cv2.imwrite(output_path, clean)
 
 
 if __name__ == "__main__":
