@@ -21,7 +21,7 @@ def main():
             except Exception as e:
                 print("[Text Captcha] Eroare:", e)
 
-        # 2. ReCaptcha V2 (integrat cu solve.py + denoise.py)
+        # 2. ReCaptcha V2 (integrat cu solver.py)
         if "ReCaptcha V2" in demo_links:
             try:
                 agent.open(demo_links["ReCaptcha V2"], wait_ms=4000)
