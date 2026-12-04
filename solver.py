@@ -27,7 +27,7 @@ CLASSES = ["bicycle", "bridge", "bus", "car", "chimney", "fire hydrant",
 TILE = 224
 # Peste acest scor spunem ca obiectul apare in patrat
 GRID_THRESHOLD = 0.45
-MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "grid_model.pt")
+MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "grid_convnext.pt")
 
 model = None
 ocr = None
