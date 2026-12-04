@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 import solver
 
 URL = "https://neal.fun/not-a-robot/"
-IMG_DIR = os.path.join(os.path.dirname(os.path.abspath(_file_)), "poze_neal")
+IMG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "poze_neal")
 os.makedirs(IMG_DIR, exist_ok=True)
 
 CLOUDFLARE_WAIT = 120
@@ -260,7 +260,7 @@ def solve_level_5_rotation(page):
                     || (st.backgroundImage && st.backgroundImage !== 'none')
                     || st.cursor === 'pointer';
                 if (!hasVisual) continue;
-                const key = ${el.tagName}_${Math.round(r.width/5)*5}_${Math.round(r.height/5)*5};
+                const key = `${el.tagName}_${Math.round(r.width/5)*5}_${Math.round(r.height/5)*5}`;
                 if (!groups[key]) groups[key] = [];
                 groups[key].push({ el, x: r.left, y: r.top });
             }
@@ -414,5 +414,5 @@ def run_demo():
         browser.close()
 
 
-if _name_ == "_main_":
+if __name__ == "__main__":
     run_demo()
