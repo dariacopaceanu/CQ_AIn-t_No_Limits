@@ -8,7 +8,7 @@ import torch
 import torch.nn as nn
 from torchvision import models
 
-from denoise import denoise, split_grid
+from denoise import split_grid
 
 # Ordinea trebuie sa fie aceeasi cu cea din modelul antrenat
 CLASSES = ["bicycle", "bridge", "bus", "car", "chimney", "fire hydrant",
@@ -65,20 +65,23 @@ def solve_grid(grid_img, obiect):
     if grid_img.shape[0] != 672 or grid_img.shape[1] != 672:
         grid_img = cv2.resize(grid_img, (672, 672), interpolation=cv2.INTER_AREA)
 
+    scores = []
+    for tile in split_grid(grid_img):
+        tile_scores = predict(tile)
+        scores.append(tile_scores[target])
+
     positions = []
-    tiles = split_grid(grid_img)
-    for i in range(9):
-        clean = denoise(tiles[i])
-        tile_scores = predict(clean)
+    for k in range(3):
+        best = -1
+        for i in range(9):
+            if i in positions:
+                continue
+            if best == -1 or scores[i] > scores[best]:
+                best = i
+        if scores[best] > 0.5:
+            positions.append(best)
 
-        best = 0
-        for j in range(len(CLASSES)):
-            if tile_scores[j] > tile_scores[best]:
-                best = j
-
-        if best == target:
-            positions.append(i)
-
+    positions.sort()
     return positions
 
 

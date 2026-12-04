@@ -38,7 +38,7 @@ def main():
                         agent.reload_recaptcha()
                         continue
 
-                    grid_path, obiect = agent.extract_recaptcha_grid("grid_crop.png")
+                    grid_path, obiect = agent.extract_recaptcha_grid("poze/grid_crop.png")
                     print(f"[ReCaptcha V2] Încercarea {incercare}: obiect cerut '{obiect}'")
 
                     grid_img = cv2.imread(grid_path)
@@ -49,6 +49,8 @@ def main():
                         agent.reload_recaptcha()
                         continue
                     agent.click_recaptcha_tiles(positions)
+                    if not agent.recaptcha_solved() and agent.recaptcha_grid_visible():
+                        agent.reload_recaptcha()
 
                 if agent.recaptcha_solved():
                     agent.click_check()

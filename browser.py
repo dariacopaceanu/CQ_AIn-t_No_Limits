@@ -25,7 +25,7 @@ class BrowserAgent:
         self.page.goto(url, wait_until="domcontentloaded")
         self.page.wait_for_timeout(wait_ms)
 
-    def screenshot(self, path="current.png"):
+    def screenshot(self, path="poze/current.png"):
         self.page.screenshot(path=path)
         return path
 
@@ -51,7 +51,7 @@ class BrowserAgent:
         return found
 
     # ================= EXTRAGERE CAPTCHA =================
-    def extract_normal_captcha(self, out_path="normal_crop.png"):
+    def extract_normal_captcha(self, out_path="poze/normal_crop.png"):
         img = self.page.locator("form img").first
         img.wait_for(state="visible", timeout=5000)
         img.screenshot(path=out_path)
@@ -62,13 +62,13 @@ class BrowserAgent:
         label.wait_for(state="visible", timeout=5000)
         return label.inner_text().strip()
 
-    def extract_rotate_captcha(self, out_path="rotate_crop.png"):
+    def extract_rotate_captcha(self, out_path="poze/rotate_crop.png"):
         img = self.page.locator("form img, [class*='rotate' i] img").first
         img.wait_for(state="visible", timeout=5000)
         img.screenshot(path=out_path)
         return out_path
 
-    def extract_click_captcha(self, out_path="click_crop.png"):
+    def extract_click_captcha(self, out_path="poze/click_crop.png"):
         box = self.page.locator("form img").first
         box.wait_for(state="visible", timeout=5000)
         box.screenshot(path=out_path)
@@ -104,7 +104,7 @@ class BrowserAgent:
         challenge_frame.locator("#recaptcha-reload-button").click()
         self.page.wait_for_timeout(2500)
 
-    def extract_recaptcha_grid(self, out_path="grid_crop.png"):
+    def extract_recaptcha_grid(self, out_path="poze/grid_crop.png"):
         """
         Extrage numele obiectului cerut (ex. 'car', 'traffic lights')
         și salvează poza grilei 3x3 în out_path.
