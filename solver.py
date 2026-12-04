@@ -1,29 +1,36 @@
 # Modelele care rezolva captcha-urile: grile, text si rotire
 
-import json
 import os
+import subprocess
 import sys
+import time
 
 import cv2
 import ddddocr
 import requests
 import torch
 import torch.nn as nn
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_ollama import ChatOllama
 from PIL import Image
 from torchvision import models
 from torchvision.models import detection
-from transformers import CLIPModel, CLIPProcessor
+from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor, CLIPModel, CLIPProcessor
 
 from common import MEAN, STD, build_model
 
-# Ordinea trebuie sa fie aceeasi cu cea din modelul antrenat
+# Clasele modelului antrenat. La incarcare se iau din fisierul modelului, daca sunt acolo
 CLASSES = ["bicycle", "bridge", "bus", "car", "chimney", "fire hydrant",
            "motorcycle", "traffic light", "zebra crossing"]
 
 TILE = 224
+# Peste acest scor spunem ca obiectul apare in patrat
+GRID_THRESHOLD = 0.45
 MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "grid_model.pt")
 
 model = None
+ocr = None
 
 DETECTOR_OBJECTS = ["bicycle", "boat", "bus", "car", "fire hydrant", "motorcycle",
                     "parking meter", "traffic light"]
@@ -32,10 +39,23 @@ detector_names = None
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
 # Model de limbaj open source, rulat local cu Ollama, pentru intrebarile de la Text Captcha
-OLLAMA_URL = "http://localhost:11434/api/chat"
+OLLAMA_SERVER = "http://localhost:11434"
 LLM_NAME = "phi4-mini"
+llm = None
+
+# Model de visual grounding: primeste o poza si un text si gaseste in poza lucrul din text
+GROUNDING_NAME = "IDEA-Research/grounding-dino-tiny"
+grounding_model = None
+grounding_processor = None
+# La grile cerem mai multa siguranta decat la butoane, ca sa nu bifam patrate gresite.
+# Pe un patrat fara obiect modelul da scoruri pana pe la 0.6, iar cu obiect peste 0.7
+GROUNDING_TILE_THRESHOLD = 0.65
+# La 4x4 obiectul e mai mic in poza mare, deci scorurile sunt mai mici
+GROUNDING_BIG_THRESHOLD = 0.4
 
 CLIP_NAME = "openai/clip-vit-base-patch32"
+# Cu cate grade se roteste poza la o apasare de buton
+ROTATE_STEP = 15
 ROTATE_TEXTS = ["a photo of an animal standing upright",
                 "a photo of an animal upside down",
                 "a photo of an animal rotated sideways"]
@@ -58,30 +78,74 @@ def split_grid(grid):
 
 
 def read_text(image_path):
-    ocr = ddddocr.DdddOcr(show_ad=False)
-    f = open(image_path, "rb")
-    data = f.read()
-    f.close()
+    # Cititorul de text se incarca o singura data, nu la fiecare poza
+    global ocr
+    if ocr is None:
+        ocr = ddddocr.DdddOcr(show_ad=False)
+    with open(image_path, "rb") as f:
+        data = f.read()
     text = ocr.classification(data)
     return text.upper()
 
 
+def ollama_running():
+    try:
+        requests.get(OLLAMA_SERVER, timeout=2)
+        return True
+    except requests.RequestException:
+        return False
+
+
+def start_ollama():
+    # Pornim serverul Ollama daca nu ruleaza deja si verificam ca modelul e descarcat
+    if not ollama_running():
+        print("Ollama nu e pornit, îl pornesc...")
+        try:
+            subprocess.Popen(["ollama", "serve"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except FileNotFoundError:
+            raise RuntimeError("Ollama nu e instalat (https://ollama.com)")
+
+        # Asteptam pana raspunde serverul
+        for i in range(30):
+            if ollama_running():
+                break
+            time.sleep(1)
+        if not ollama_running():
+            raise RuntimeError("Ollama nu a pornit in 30 de secunde")
+
+    reply = requests.get(OLLAMA_SERVER + "/api/tags", timeout=10)
+    reply.raise_for_status()
+    names = []
+    for m in reply.json()["models"]:
+        names.append(m["name"])
+    found = False
+    for name in names:
+        if name == LLM_NAME or name.startswith(LLM_NAME + ":"):
+            found = True
+    if not found:
+        raise RuntimeError("Modelul lipseste, ruleaza: ollama pull " + LLM_NAME)
+
+
+def get_llm():
+    # Modelul de limbaj din Ollama, folosit prin LangChain. Se creeaza o singura data
+    global llm
+    if llm is None:
+        llm = ChatOllama(model=LLM_NAME, base_url=OLLAMA_SERVER, temperature=0)
+    return llm
+
+
 def answer_question(question):
     # Raspunde la orice intrebare de tip text captcha cu un model de limbaj local (Ollama)
-    messages = [
-        {"role": "system", "content": "You solve text captcha questions. Think step by step "
-                                      "in one or two short sentences, then write the last line "
-                                      "exactly as: Answer: <the answer only, as short as possible>"},
-        {"role": "user", "content": question},
-    ]
-    reply = requests.post(OLLAMA_URL, timeout=120, json={
-        "model": LLM_NAME,
-        "messages": messages,
-        "stream": False,
-        "options": {"temperature": 0},
-    })
-    reply.raise_for_status()
-    text = reply.json()["message"]["content"].strip()
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", "You solve text captcha questions. Think step by step "
+                   "in one or two short sentences, then write the last line "
+                   "exactly as: Answer: <the answer only, as short as possible>"),
+        ("human", "{question}"),
+    ])
+    # Lantul LangChain: prompt -> model -> textul raspunsului
+    chain = prompt | get_llm() | StrOutputParser()
+    text = chain.invoke({"question": question}).strip()
 
     # Pastram doar ce vine dupa ultimul "Answer:"
     if "Answer:" in text:
@@ -93,27 +157,26 @@ def answer_question(question):
 
 
 def choose_tool(page_name, description, tools):
-    # Orchestratorul: modelul de limbaj citeste pagina si alege unealta care o rezolva
-    text = "Page: " + page_name + "\n" + description + "\n\nTools:\n"
-    for name in tools:
-        text = text + "- " + name + ": " + tools[name] + "\n"
+    # Orchestratorul: modelul de limbaj citeste pagina si alege unealta care o rezolva.
+    # tools este lista de unelte LangChain, fiecare cu nume si descriere
+    names = []
+    listing = ""
+    for t in tools:
+        names.append(t.name)
+        listing = listing + "- " + t.name + ": " + t.description + "\n"
 
-    messages = [
-        {"role": "system", "content": "You are the orchestrator of a CAPTCHA solving agent. "
-                                      "Pick the one tool that solves the captcha on the page."},
-        {"role": "user", "content": text},
-    ]
-    reply = requests.post(OLLAMA_URL, timeout=120, json={
-        "model": LLM_NAME,
-        "messages": messages,
-        "stream": False,
-        "options": {"temperature": 0},
-        "format": {"type": "object",
-                   "properties": {"tool": {"type": "string", "enum": list(tools)}},
-                   "required": ["tool"]},
-    })
-    reply.raise_for_status()
-    answer = json.loads(reply.json()["message"]["content"])
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", "You are the orchestrator of a CAPTCHA solving agent. "
+                   "Pick the one tool that solves the captcha on the page."),
+        ("human", "Page: {page}\n{description}\n\nTools:\n{tools}"),
+    ])
+    # Raspunsul e obligat sa fie numele uneia dintre unelte, nimic altceva
+    schema = {"title": "ToolChoice", "description": "The tool that solves the captcha",
+              "type": "object",
+              "properties": {"tool": {"type": "string", "enum": names}},
+              "required": ["tool"]}
+    chain = prompt | get_llm().with_structured_output(schema, method="json_schema")
+    answer = chain.invoke({"page": page_name, "description": description, "tools": listing})
     return answer["tool"]
 
 
@@ -129,7 +192,11 @@ def find_object(text):
 
 def load_model():
     global model
+    global CLASSES
     saved = torch.load(MODEL_PATH, map_location="cpu")
+    # Lista de clase salvata la antrenare, ca ordinea sa fie sigur cea buna
+    if "classes" in saved:
+        CLASSES = saved["classes"]
     # In fisier scrie ce fel de retea a fost antrenata
     if saved.get("arch") == "convnext_tiny":
         model = models.convnext_tiny()
@@ -139,6 +206,7 @@ def load_model():
         model = build_model(len(CLASSES), pretrained=False)
     model.load_state_dict(saved["state_dict"])
     model.eval()
+    model.to(device)
 
 
 def predict(tile):
@@ -152,12 +220,14 @@ def predict(tile):
         x[c] = (x[c] - MEAN[c]) / STD[c]
 
     with torch.no_grad():
-        out = model(x.unsqueeze(0))
+        out = model(x.unsqueeze(0).to(device))
     scores = torch.sigmoid(out[0])
     return scores.tolist()
 
 
 def solve_grid(grid_img, obiect):
+    if model is None:
+        load_model()
     name = find_object(obiect)
     if name is None:
         print("Nu cunosc obiectul:", obiect)
@@ -172,18 +242,54 @@ def solve_grid(grid_img, obiect):
         tile_scores = predict(tile)
         scores.append(tile_scores[target])
 
+    # Alegem toate patratele in care modelul e destul de sigur ca apare obiectul
     positions = []
-    for k in range(3):
-        best = -1
-        for i in range(9):
-            if i in positions:
-                continue
-            if best == -1 or scores[i] > scores[best]:
-                best = i
-        positions.append(best)
+    for i in range(9):
+        if scores[i] > GRID_THRESHOLD:
+            positions.append(i)
+
+    # Daca niciunul nu trece pragul, luam cele mai bune 3, cum a fost antrenat modelul
+    if len(positions) == 0:
+        for k in range(3):
+            best = -1
+            for i in range(9):
+                if i in positions:
+                    continue
+                if best == -1 or scores[i] > scores[best]:
+                    best = i
+            positions.append(best)
 
     positions.sort()
     return positions
+
+
+def complete_positions(grid_img, obiect, positions):
+    # Adauga la pozitiile date patratele cu cel mai mare scor la modelul antrenat, pana sunt 3
+    if model is None:
+        load_model()
+    target = CLASSES.index(find_object(obiect))
+
+    if grid_img.shape[0] != 672 or grid_img.shape[1] != 672:
+        grid_img = cv2.resize(grid_img, (672, 672), interpolation=cv2.INTER_LINEAR)
+
+    scores = []
+    for tile in split_grid(grid_img):
+        scores.append(predict(tile)[target])
+
+    result = []
+    for i in positions:
+        result.append(i)
+    while len(result) < 3:
+        best = -1
+        for i in range(9):
+            if i in result:
+                continue
+            if best == -1 or scores[i] > scores[best]:
+                best = i
+        result.append(best)
+
+    result.sort()
+    return result
 
 
 def load_detector():
@@ -257,10 +363,87 @@ def solve_site_grid(grid_img, obiect, size):
     return positions
 
 
+def load_grounding():
+    global grounding_model, grounding_processor
+    grounding_processor = AutoProcessor.from_pretrained(GROUNDING_NAME)
+    grounding_model = AutoModelForZeroShotObjectDetection.from_pretrained(GROUNDING_NAME)
+    grounding_model.eval()
+    grounding_model.to(device)
+
+
+def ground(image, text, threshold=0.25):
+    # Intoarce cutiile [x1, y1, x2, y2] din poza care se potrivesc cu textul
+    if grounding_model is None:
+        load_grounding()
+
+    inputs = grounding_processor(images=image, text=text, return_tensors="pt").to(device)
+    with torch.no_grad():
+        out = grounding_model(**inputs)
+    result = grounding_processor.post_process_grounded_object_detection(
+        out, inputs.input_ids, threshold=threshold, text_threshold=0.2,
+        target_sizes=[[image.height, image.width]])[0]
+
+    boxes = []
+    for box in result["boxes"]:
+        boxes.append(box.tolist())
+    return boxes
+
+
+def solve_grounding_grid(grid_img, obiect, size):
+    # Pentru obiectele pe care nu le stie detectorul (crosswalks, stairs, bridges, tractors...)
+    # Modelul de grounding primeste direct textul cerut de Google
+    text = obiect.lower().strip() + "."
+    tile_h = grid_img.shape[0] / size
+    tile_w = grid_img.shape[1] / size
+    positions = []
+
+    if size == 3:
+        # La 3x3 fiecare patrat e alta poza, le luam pe rand
+        for i in range(9):
+            row = i // 3
+            col = i % 3
+            tile = grid_img[int(row * tile_h):int((row + 1) * tile_h),
+                            int(col * tile_w):int((col + 1) * tile_w)]
+            image = Image.fromarray(cv2.cvtColor(tile, cv2.COLOR_BGR2RGB))
+            if len(ground(image, text, GROUNDING_TILE_THRESHOLD)) > 0:
+                positions.append(i)
+        return positions
+
+    # La 4x4 e o singura poza mare: luam patratele peste care cad cutiile gasite
+    image = Image.fromarray(cv2.cvtColor(grid_img, cv2.COLOR_BGR2RGB))
+    for box in ground(image, text, GROUNDING_BIG_THRESHOLD):
+        box_area = (box[2] - box[0]) * (box[3] - box[1])
+        if box_area > 0.8 * grid_img.shape[0] * grid_img.shape[1]:
+            # Cutie cat toata poza: modelul nu a gasit de fapt obiectul
+            continue
+        for i in range(size * size):
+            row = i // size
+            col = i % size
+            overlap_w = min(box[2], (col + 1) * tile_w) - max(box[0], col * tile_w)
+            overlap_h = min(box[3], (row + 1) * tile_h) - max(box[1], row * tile_h)
+            if overlap_w > 0 and overlap_h > 0 and overlap_w * overlap_h > 0.15 * tile_w * tile_h:
+                if i not in positions:
+                    positions.append(i)
+    positions.sort()
+    return positions
+
+
+def find_button(screenshot_path, word):
+    # Cauta in captura paginii butonul pe care scrie cuvantul dat si intoarce centrul lui
+    image = Image.open(screenshot_path).convert("RGB")
+    for box in ground(image, "the " + word + " button."):
+        # Modelul gaseste toate butoanele, asa ca citim ce scrie pe fiecare
+        image.crop(box).save("poze/button_crop.png")
+        if read_text("poze/button_crop.png") == word.upper():
+            return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
+    return None
+
+
 def load_clip():
     global clip_model, clip_processor
     clip_model = CLIPModel.from_pretrained(CLIP_NAME)
     clip_model.eval()
+    clip_model.to(device)
     clip_processor = CLIPProcessor.from_pretrained(CLIP_NAME)
 
 
@@ -268,18 +451,34 @@ def clip_scores(image, texts):
     if clip_model is None:
         load_clip()
 
-    inputs = clip_processor(text=texts, images=image, return_tensors="pt", padding=True)
+    inputs = clip_processor(text=texts, images=image, return_tensors="pt", padding=True).to(device)
     with torch.no_grad():
         out = clip_model(**inputs)
     scores = torch.softmax(out.logits_per_image[0], 0)
     return scores.tolist()
 
 
-def upright_score(image_path):
-    image = Image.open(image_path).convert("RGB")
+def upright_score(image):
     # Cat de sigur e modelul ca poza sta drept, intre 0 si 1
     scores = clip_scores(image, ROTATE_TEXTS)
     return scores[0]
+
+
+def best_rotation(image_path):
+    # Rotim poza la noi in memorie, nu pe site, si intoarcem de cate ori
+    # trebuie apasat butonul de rotire la stanga ca sa stea drept
+    image = Image.open(image_path).convert("RGB")
+    best_step = 0
+    best_score = 0
+    for step in range(360 // ROTATE_STEP):
+        # O apasare la stanga inseamna ROTATE_STEP grade in sens invers acelor de ceas
+        rotated = image.rotate(step * ROTATE_STEP, resample=Image.BICUBIC,
+                               fillcolor=(255, 255, 255))
+        score = upright_score(rotated)
+        if score > best_score:
+            best_score = score
+            best_step = step
+    return best_step
 
 
 def solve_click(image_path):

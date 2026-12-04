@@ -6,12 +6,15 @@
 #
 # 3. Ollama (https://ollama.com), apoi modelul de limbaj:
 #        ollama pull phi4-mini
-#    Ollama trebuie sa fie pornit cand rulezi python main.py
+#    Daca Ollama nu e pornit, main.py il porneste singur
 #
-# 4. Modelul antrenat pe grile nu e pe git. Se pune de mana in:
+#    Inainte de prima rulare: python check_setup.py (verifica tot, nu instaleaza nimic)
+#
+# 4. Modelul antrenat pe grile (ConvNeXt-tiny, fp16) e in repo:
 #        models/grid_model.pt
+#    Codul de antrenare e in training/
 #
-# Detectorul de obiecte si CLIP se descarca singure la prima rulare.
+# Detectorul de obiecte, CLIP si Grounding DINO se descarca singure la prima rulare.
 
 playwright
 opencv-python
@@ -22,3 +25,7 @@ torchvision
 transformers
 ddddocr
 requests
+langchain-core
+langchain-ollama
+pandas
+matplotlib

@@ -1,5 +1,7 @@
 from playwright.sync_api import sync_playwright
 
+from solver import find_button
+
 # Lista cu cele 8 tipuri de CAPTCHA pe care le cautam pe site
 TARGET_CAPTCHAS = [
     "Normal Captcha",
@@ -229,8 +231,16 @@ class BrowserAgent:
         self.click_check()
 
     def click_check(self):
-        # Apasam butonul "Check" de pe site
-        self.page.locator("button:has-text('Check')").first.click(timeout=5000)
+        # Cautam butonul "Check" in captura paginii, cu modelul de visual grounding
+        path = self.screenshot("poze/page.png")
+        point = find_button(path, "Check")
+        if point is not None:
+            print(f"Butonul Check gasit in captura la ({point[0]:.0f}, {point[1]:.0f})")
+            self.page.mouse.click(point[0], point[1])
+        else:
+            # Nu se vede in captura (de exemplu e mai jos in pagina): il luam din codul paginii
+            print("Butonul Check nu se vede in captura, il caut in pagina")
+            self.page.locator("button:has-text('Check')").first.click(timeout=5000)
         self.page.wait_for_timeout(2000)
 
     def rotate_step(self, direction="right", times=1):

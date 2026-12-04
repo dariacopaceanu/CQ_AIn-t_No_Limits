@@ -2,3 +2,6 @@ __pycache__/
 data/
 *.pt
 *.pth
+
+# modelul antrenat pe grile (fp16, ~56 MB) trebuie sa ajunga la toata echipa
+!models/grid_model.pt
