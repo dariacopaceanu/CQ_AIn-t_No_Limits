@@ -1,0 +1,24 @@
+# 1. Pachetele Python:
+#        pip install -r requirements.txt
+#
+# 2. Browserul folosit de Playwright:
+#        python -m playwright install chromium
+#
+# 3. Ollama (https://ollama.com), apoi modelul de limbaj:
+#        ollama pull phi4-mini
+#    Ollama trebuie sa fie pornit cand rulezi python main.py
+#
+# 4. Modelul antrenat pe grile nu e pe git. Se pune de mana in:
+#        models/grid_model.pt
+#
+# Detectorul de obiecte si CLIP se descarca singure la prima rulare.
+
+playwright
+opencv-python
+numpy
+pillow
+torch
+torchvision
+transformers
+ddddocr
+requests
