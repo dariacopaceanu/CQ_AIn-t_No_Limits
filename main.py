@@ -1,6 +1,6 @@
 import cv2
 from browser import BrowserAgent, solve_day_question
-from solver import solve_grid, solve_site_grid, read_text, upright_score
+from solver import solve_grid, solve_site_grid, solve_click, read_text, upright_score
 
 
 def main():
@@ -115,6 +115,7 @@ def main():
         if "CloudFlare Turnstile" in demo_links:
             try:
                 agent.open(demo_links["CloudFlare Turnstile"], wait_ms=6000)
+                agent.click_turnstile()
                 agent.click_check()
                 print("[CloudFlare Turnstile] PASS?:", agent.is_passed())
             except Exception as e:
@@ -139,6 +140,20 @@ def main():
                 print(f"[Rotate Captcha] Rotiri: {best_step} | PASS?: {agent.is_passed()}")
             except Exception as e:
                 print("[Rotate Captcha] Eroare:", e)
+
+        # 8. Click Captcha
+        if "Click Captcha" in demo_links:
+            try:
+                agent.open(demo_links["Click Captcha"], wait_ms=4000)
+                path = agent.extract_click_captcha("poze/click_crop.png")
+                points = solve_click(path)
+                print(f"[Click Captcha] Puncte alese: {points}")
+                for point in points:
+                    agent.click_on_captcha_image(point[0], point[1])
+                agent.click_check()
+                print("[Click Captcha] PASS?:", agent.is_passed())
+            except Exception as e:
+                print("[Click Captcha] Eroare:", e)
 
     finally:
         agent.close()

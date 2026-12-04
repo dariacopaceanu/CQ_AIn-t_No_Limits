@@ -196,6 +196,13 @@ class BrowserAgent:
         self.page.wait_for_timeout(3000)
 
 
+    def click_turnstile(self):
+        # Dam click pe casuta "Verify you are human" din widgetul Cloudflare
+        box = self.page.locator("#cf-turnstile").bounding_box()
+        self.click(box["x"] + 30, box["y"] + box["height"] / 2)
+        self.page.wait_for_timeout(5000)
+
+
     def submit_answer(self, answer_text):
         # Scriem raspunsul in casuta de text si apasam butonul Check
         inp = self.page.locator("input[placeholder*='answer' i], input[type='text']").first

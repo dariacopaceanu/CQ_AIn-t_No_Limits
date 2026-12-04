@@ -33,6 +33,9 @@ CLIP_NAME = "openai/clip-vit-base-patch32"
 ROTATE_TEXTS = ["a photo of an animal standing upright",
                 "a photo of an animal upside down",
                 "a photo of an animal rotated sideways"]
+ICON_NAMES = ["a bicycle", "a key", "an axe", "a hammer", "a car", "a star", "a heart",
+              "a house", "a tree", "scissors", "an umbrella", "a cup", "a bell", "a flag",
+              "a fish", "a bird", "a boat", "a plane", "a lock", "a clock"]
 clip_model = None
 clip_processor = None
 
@@ -199,18 +202,94 @@ def load_clip():
     clip_processor = CLIPProcessor.from_pretrained(CLIP_NAME)
 
 
-def upright_score(image_path):
+def clip_scores(image, texts):
     if clip_model is None:
         load_clip()
 
-    image = Image.open(image_path).convert("RGB")
-    inputs = clip_processor(text=ROTATE_TEXTS, images=image, return_tensors="pt", padding=True)
+    inputs = clip_processor(text=texts, images=image, return_tensors="pt", padding=True)
     with torch.no_grad():
         out = clip_model(**inputs)
-
-    # Cat de sigur e modelul ca poza sta drept, intre 0 si 1
     scores = torch.softmax(out.logits_per_image[0], 0)
-    return float(scores[0])
+    return scores.tolist()
+
+
+def upright_score(image_path):
+    image = Image.open(image_path).convert("RGB")
+    # Cat de sigur e modelul ca poza sta drept, intre 0 si 1
+    scores = clip_scores(image, ROTATE_TEXTS)
+    return scores[0]
+
+
+def solve_click(image_path):
+    gray = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+    height = gray.shape[0]
+    width = gray.shape[1]
+
+    # Iconitele din banda de sus, in ordinea in care trebuie apasate
+    icons = []
+    start = -1
+    for x in range(110, width):
+        dark = gray[0:29, x].min() < 200
+        if dark and start == -1:
+            start = x
+        if not dark and start != -1:
+            if x - start >= 6:
+                icon = gray[2:27, start - 2:x + 2]
+                icon = cv2.normalize(icon, None, 0, 255, cv2.NORM_MINMAX)
+                icon = cv2.copyMakeBorder(icon, 8, 8, 8, 8, cv2.BORDER_CONSTANT, value=255)
+                icon = cv2.resize(icon, None, fx=6, fy=6, interpolation=cv2.INTER_CUBIC)
+                icons.append(icon)
+            start = -1
+
+    # Iconitele din poza au margini clare, iar fundalul e neclar
+    picture = gray[32:height - 2, 2:width - 2]
+    edges = cv2.Canny(picture, 250, 500)
+    density = cv2.blur((edges > 0).astype("float32"), (25, 25))
+    mask = (density > 0.12).astype("uint8")
+    count, labels, stats, centers = cv2.connectedComponentsWithStats(mask)
+
+    places = []
+    names = []
+    for i in range(1, count):
+        if stats[i][4] < 200 or stats[i][4] > 1000:
+            continue
+        x = int(centers[i][0]) + 2
+        y = int(centers[i][1]) + 32
+        crop = gray[max(30, y - 20):y + 20, max(0, x - 20):x + 20]
+        scores = clip_scores(Image.fromarray(crop).convert("RGB"), ICON_NAMES)
+        places.append([x, y])
+        names.append(ICON_NAMES[scores.index(max(scores))])
+
+    if len(icons) == 0 or len(places) < len(icons):
+        print("Nu am gasit iconitele:", len(icons), "sus,", len(places), "in poza")
+        return []
+
+    scores = []
+    for icon in icons:
+        scores.append(clip_scores(Image.fromarray(icon).convert("RGB"), names))
+
+    # Imperechem de fiecare data iconita si locul cu cel mai mare scor ramas
+    chosen = []
+    for icon in icons:
+        chosen.append(-1)
+    for k in range(len(icons)):
+        best_i = -1
+        best_j = -1
+        for i in range(len(icons)):
+            if chosen[i] != -1:
+                continue
+            for j in range(len(places)):
+                if j in chosen:
+                    continue
+                if best_i == -1 or scores[i][j] > scores[best_i][best_j]:
+                    best_i = i
+                    best_j = j
+        chosen[best_i] = best_j
+
+    points = []
+    for j in chosen:
+        points.append(places[j])
+    return points
 
 
 def main():
