@@ -100,8 +100,30 @@ def solve_recaptcha_v2(agent):
         incercare = incercare + 1
         print(f"Încercarea {incercare}, poziții alese: {positions}")
 
-        # Apasam butonul imediat dupa ce am terminat de ales
         agent.click_recaptcha_tiles(positions)
+
+        # La grilele "click verify once there are none left", in locul patratelor apasate apar
+        # poze noi. Le asteptam si alegem si din ele, pana nu mai apare obiectul. Abia apoi VERIFY
+        if size == 3 and agent.recaptcha_new_images():
+            noi = positions
+            for runda in range(6):
+                agent.wait_recaptcha_new_tiles()
+                grid_path, obiect = agent.extract_recaptcha_grid("poze/grid_crop.png")
+                grid_img = cv2.imread(grid_path)
+                gasite = solve_site_grid(grid_img, obiect, 3)
+                if gasite is None:
+                    gasite = solve_grounding_grid(grid_img, obiect, 3)
+                # Ne uitam doar la patratele in care tocmai a aparut alta poza
+                ramase = []
+                for i in gasite:
+                    if i in noi:
+                        ramase.append(i)
+                noi = ramase
+                if len(noi) == 0:
+                    break
+                print(f"Poze noi cu obiectul, mai aleg: {noi}")
+                agent.click_recaptcha_tiles(noi)
+
         agent.click_recaptcha_verify()
 
         if not agent.recaptcha_solved() and agent.recaptcha_grid_visible():

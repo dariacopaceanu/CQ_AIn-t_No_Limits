@@ -156,6 +156,26 @@ class BrowserAgent:
             tiles.nth(pos).click()
             self.page.wait_for_timeout(400)
 
+    def wait_recaptcha_new_tiles(self):
+        # Un patrat apasat ramane marcat pana cand poza noua din el s-a incarcat de tot
+        challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
+        pending = challenge_frame.locator("td.rc-imageselect-dynamic-selected")
+        for i in range(30):
+            if pending.count() == 0:
+                break
+            self.page.wait_for_timeout(500)
+
+        # Poza noua apare treptat, din alb. Asteptam pana cand doua capturi la rand
+        # ies la fel, altfel modelele ar primi poze pe jumatate sterse
+        grid = challenge_frame.locator("table.rc-imageselect-table-33, table").first
+        before = grid.screenshot()
+        for i in range(20):
+            self.page.wait_for_timeout(700)
+            now = grid.screenshot()
+            if now == before:
+                break
+            before = now
+
     def click_recaptcha_verify(self):
         # Apasam butonul de sub grila: VERIFY, NEXT sau SKIP
         challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
