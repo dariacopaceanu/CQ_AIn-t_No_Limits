@@ -1,5 +1,6 @@
 # Modelele care rezolva captcha-urile: grile, text si rotire
 
+import json
 import os
 import sys
 
@@ -91,6 +92,31 @@ def answer_question(question):
     return lines[0].strip().strip(".\"'*")
 
 
+def choose_tool(page_name, description, tools):
+    # Orchestratorul: modelul de limbaj citeste pagina si alege unealta care o rezolva
+    text = "Page: " + page_name + "\n" + description + "\n\nTools:\n"
+    for name in tools:
+        text = text + "- " + name + ": " + tools[name] + "\n"
+
+    messages = [
+        {"role": "system", "content": "You are the orchestrator of a CAPTCHA solving agent. "
+                                      "Pick the one tool that solves the captcha on the page."},
+        {"role": "user", "content": text},
+    ]
+    reply = requests.post(OLLAMA_URL, timeout=120, json={
+        "model": LLM_NAME,
+        "messages": messages,
+        "stream": False,
+        "options": {"temperature": 0},
+        "format": {"type": "object",
+                   "properties": {"tool": {"type": "string", "enum": list(tools)}},
+                   "required": ["tool"]},
+    })
+    reply.raise_for_status()
+    answer = json.loads(reply.json()["message"]["content"])
+    return answer["tool"]
+
+
 def find_object(text):
     text = text.lower()
     if "crosswalk" in text:
@@ -103,9 +129,14 @@ def find_object(text):
 
 def load_model():
     global model
-    model = models.resnet18()
-    model.fc = nn.Linear(model.fc.in_features, len(CLASSES))
     saved = torch.load(MODEL_PATH, map_location="cpu")
+    # In fisier scrie ce fel de retea a fost antrenata
+    if saved.get("arch") == "convnext_tiny":
+        model = models.convnext_tiny()
+        model.classifier[2] = nn.Linear(model.classifier[2].in_features, len(CLASSES))
+    else:
+        model = models.resnet18()
+        model.fc = nn.Linear(model.fc.in_features, len(CLASSES))
     model.load_state_dict(saved["state_dict"])
     model.eval()
 

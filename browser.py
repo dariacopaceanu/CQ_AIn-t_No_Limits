@@ -244,6 +244,12 @@ class BrowserAgent:
             self.click(real_x, real_y)
 
 
+    def page_description(self):
+        # Citim titlul si primul paragraf, ca orchestratorul sa stie ce fel de pagina e
+        title = self.page.locator("h1").first.inner_text()
+        text = self.page.locator("h1 ~ p, main p").first.inner_text()
+        return title + ". " + text
+
     def is_passed(self):
         # Verificam daca pe pagina apare mesajul ca am trecut CAPTCHA-ul
         text = self.page.locator("body").inner_text().lower()
