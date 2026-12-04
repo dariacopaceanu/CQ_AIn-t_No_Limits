@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 TILE = 224
+THRESHOLD = 1.05
 
 
 def split_grid(grid):
@@ -26,6 +27,35 @@ def join_grid(tiles):
     return np.vstack([row1, row2, row3])
 
 
+def channel_score(channel):
+    # Poza minus varianta ei incetosata = doar detaliile marunte
+    blurred = cv2.GaussianBlur(channel, (0, 0), 3)
+    detail = channel - blurred
+
+    values = []
+    for y in range(0, TILE, 16):
+        for x in range(0, TILE, 16):
+            block = detail[y:y + 16, x:x + 16]
+            values.append(block.std())
+
+    # Mediana, nu media: marginile obiectelor apar doar in cateva blocuri,
+    # zgomotul e peste tot
+    return np.median(values)
+
+
+def noise_score(tile):
+    # Zgomotul din set e colorat si schimba fiecare pixel. Intr-o poza normala
+    # culoarea nu sare de la un pixel la altul, deci masuram cat de mult sare
+
+    # In Lab, canalele a si b tin doar culoarea, fara luminozitate
+    lab = cv2.cvtColor(tile, cv2.COLOR_BGR2LAB)
+    lab = lab.astype(np.float32)
+
+    score_a = channel_score(lab[:, :, 1])
+    score_b = channel_score(lab[:, :, 2])
+    return float((score_a + score_b) / 2)
+
+
 def main():
     if len(sys.argv) < 3:
         print("Folosire: python denoise.py intrare.jpg iesire.jpg")
@@ -40,7 +70,13 @@ def main():
         return
 
     tiles = split_grid(grid)
-    print("am taiat grila in", len(tiles), "patrate")
+    for i in range(9):
+        score = noise_score(tiles[i])
+        if score >= THRESHOLD:
+            print("patrat", i, "scor", round(score, 2), "ZGOMOT")
+        else:
+            print("patrat", i, "scor", round(score, 2), "curat")
+
     cv2.imwrite(output_path, join_grid(tiles))
 
 
