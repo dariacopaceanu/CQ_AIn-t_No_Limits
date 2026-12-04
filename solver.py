@@ -5,6 +5,7 @@ import sys
 
 import cv2
 import ddddocr
+import requests
 import torch
 import torch.nn as nn
 from PIL import Image
@@ -28,6 +29,10 @@ DETECTOR_OBJECTS = ["bicycle", "boat", "bus", "car", "fire hydrant", "motorcycle
 detector = None
 detector_names = None
 device = "cuda" if torch.cuda.is_available() else "cpu"
+
+# Model de limbaj open source, rulat local cu Ollama, pentru intrebarile de la Text Captcha
+OLLAMA_URL = "http://localhost:11434/api/chat"
+LLM_NAME = "phi4-mini"
 
 CLIP_NAME = "openai/clip-vit-base-patch32"
 ROTATE_TEXTS = ["a photo of an animal standing upright",
@@ -58,6 +63,32 @@ def read_text(image_path):
     f.close()
     text = ocr.classification(data)
     return text.upper()
+
+
+def answer_question(question):
+    # Raspunde la orice intrebare de tip text captcha cu un model de limbaj local (Ollama)
+    messages = [
+        {"role": "system", "content": "You solve text captcha questions. Think step by step "
+                                      "in one or two short sentences, then write the last line "
+                                      "exactly as: Answer: <the answer only, as short as possible>"},
+        {"role": "user", "content": question},
+    ]
+    reply = requests.post(OLLAMA_URL, timeout=120, json={
+        "model": LLM_NAME,
+        "messages": messages,
+        "stream": False,
+        "options": {"temperature": 0},
+    })
+    reply.raise_for_status()
+    text = reply.json()["message"]["content"].strip()
+
+    # Pastram doar ce vine dupa ultimul "Answer:"
+    if "Answer:" in text:
+        text = text.split("Answer:")[-1]
+    lines = text.strip().splitlines()
+    if len(lines) == 0:
+        return ""
+    return lines[0].strip().strip(".\"'*")
 
 
 def find_object(text):
