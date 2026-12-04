@@ -149,7 +149,7 @@ class BrowserAgent:
         return out_path, obiect
 
     def click_recaptcha_tiles(self, positions):
-        # Dam click pe fiecare patrat ales de AI (ex: [0, 4, 7]), apoi pe VERIFY
+        # Dam click pe fiecare patrat ales de AI (ex: [0, 4, 7])
         challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
         tiles = challenge_frame.locator("td.rc-imageselect-tile")
 
@@ -157,8 +157,43 @@ class BrowserAgent:
             tiles.nth(pos).click()
             self.page.wait_for_timeout(400)
 
+    def click_recaptcha_verify(self):
+        # Apasam butonul VERIFY (sau SKIP, daca nu am ales niciun patrat)
+        challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
         challenge_frame.locator("#recaptcha-verify-button").click()
         self.page.wait_for_timeout(2000)
+
+    def recaptcha_new_images(self):
+        # La unele grile, in locul patratelor apasate apar poze noi
+        challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
+        text = challenge_frame.locator(".rc-imageselect-instructions").first.inner_text()
+        return "none left" in text
+
+
+    def extract_mt_captcha(self, out_path="poze/mt_crop.png"):
+        # Facem poza textului din fereastra MTCaptcha
+        frame = self.page.frame_locator("iframe[src*='mtcaptcha.com']")
+        frame.locator("#mtcap-image-1").screenshot(path=out_path)
+        return out_path
+
+    def type_mt_answer(self, text):
+        # Scriem textul litera cu litera, altfel MTCaptcha nu il verifica
+        frame = self.page.frame_locator("iframe[src*='mtcaptcha.com']")
+        frame.locator("#mtcap-inputtext-1").click()
+        frame.locator("#mtcap-inputtext-1").fill("")
+        self.page.keyboard.type(text, delay=120)
+        self.page.wait_for_timeout(4000)
+
+    def mt_solved(self):
+        # Cand textul e corect, MTCaptcha pune un cod intr-un camp ascuns din pagina
+        token = self.page.locator("input.mtcaptcha-verifiedtoken").first.input_value()
+        return token != ""
+
+    def reload_mt_captcha(self):
+        # Cerem alta poza cu text
+        frame = self.page.frame_locator("iframe[src*='mtcaptcha.com']")
+        frame.locator("#mtcap-statusbutton-1").click()
+        self.page.wait_for_timeout(3000)
 
 
     def submit_answer(self, answer_text):
@@ -173,9 +208,9 @@ class BrowserAgent:
         self.page.wait_for_timeout(2000)
 
     def rotate_step(self, direction="right", times=1):
-        # Apasam butonul de rotire stanga (0) sau dreapta (1) de cate ori trebuie
+        # Apasam butonul de rotire dreapta (0) sau stanga (1) de cate ori trebuie
         buttons = self.page.locator("form button").all()
-        if direction == "left":
+        if direction == "right":
             idx = 0
         else:
             idx = 1
