@@ -167,6 +167,11 @@ class BrowserAgent:
         nothing = challenge_frame.locator(".rc-imageselect-error-select-something").first.is_visible()
         return more or nothing
 
+    def recaptcha_check_new_images(self):
+        # Mesajul rosu "Please also check the new images": mai e de ales din pozele nou aparute
+        challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
+        return challenge_frame.locator(".rc-imageselect-error-dynamic-more").first.is_visible()
+
     def recaptcha_new_images(self):
         # La unele grile, in locul patratelor apasate apar poze noi
         challenge_frame = self.page.frame_locator("iframe[src*='bframe']")

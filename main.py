@@ -65,26 +65,17 @@ def solve_recaptcha_v2(agent):
         incercare = incercare + 1
         print(f"Încercarea {incercare}, poziții alese: {positions}")
 
+        # Apasam butonul imediat dupa ce am terminat de ales
         agent.click_recaptcha_tiles(positions)
-
-        if size == 3 and agent.recaptcha_new_images():
-            for runda in range(5):
-                # Pozele noi apar treptat, in vreo 6 secunde
-                agent.page.wait_for_timeout(7000)
-                grid_path, obiect = agent.extract_recaptcha_grid("poze/grid_crop.png")
-                positions = solve_site_grid(cv2.imread(grid_path), obiect, 3)
-                if not positions:
-                    break
-                print(f"Poze noi, mai aleg: {positions}")
-                agent.click_recaptcha_tiles(positions)
-
         agent.click_recaptcha_verify()
-        # Dupa NEXT sau cand mai apar poze noi mergem mai departe pe aceeasi grila.
-        # Cerem alta doar daca au ramas patrate bifate gresit sau a ales modelul nostru,
-        # care alege mereu 3 patrate si nu are ce schimba la a doua incercare
+
         if not agent.recaptcha_solved() and agent.recaptcha_grid_visible():
             if model_antrenat or agent.recaptcha_selection_error():
+                # Au ramas patrate bifate gresit sau a ales modelul nostru, care alege mereu 3
                 agent.reload_recaptcha()
+            elif agent.recaptcha_check_new_images():
+                # Google cere si pozele nou aparute: le lasam sa apara si alegem iar pe aceeasi grila
+                agent.page.wait_for_timeout(4000)
 
     if agent.recaptcha_solved():
         agent.click_check()
