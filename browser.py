@@ -17,7 +17,7 @@ DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sun
 class BrowserAgent:
     def __init__(self, headless=False):
         self.pw = sync_playwright().start()
-        self.browser = self.pw.chromium.launch(headless=headless)
+        self.browser = self.pw.chromium.launch(headless=headless, args=["--force-device-scale-factor=1"])
         self.page = self.browser.new_page(viewport={"width": 1280, "height": 800})
 
     # ================= NAVIGARE & ACȚIUNI DE BAZĂ =================

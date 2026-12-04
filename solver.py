@@ -1,15 +1,24 @@
 # Alege cele 3 patrate din grila pe care trebuie dat click
 
-import random
+import os
 import sys
 
 import cv2
+import torch
+import torch.nn as nn
+from torchvision import models
 
 from denoise import denoise, split_grid
 
 # Ordinea trebuie sa fie aceeasi cu cea din modelul antrenat
 CLASSES = ["bicycle", "bridge", "bus", "car", "chimney", "fire hydrant",
            "motorcycle", "traffic light", "zebra crossing"]
+
+MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "grid_model.pt")
+MEAN = [0.485, 0.456, 0.406]
+STD = [0.229, 0.224, 0.225]
+
+model = None
 
 
 def find_object(text):
@@ -22,12 +31,28 @@ def find_object(text):
     return None
 
 
+def load_model():
+    global model
+    model = models.resnet18()
+    model.fc = nn.Linear(model.fc.in_features, len(CLASSES))
+    model.load_state_dict(torch.load(MODEL_PATH, map_location="cpu"))
+    model.eval()
+
+
 def predict(tile):
-    # Model fals, pana e gata grid_model.pt: da 9 scoruri la intamplare, cate unul pentru fiecare obiect din CLASSES
-    scores = []
-    for i in range(len(CLASSES)):
-        scores.append(random.random())
-    return scores
+    if model is None:
+        load_model()
+
+    rgb = cv2.cvtColor(tile, cv2.COLOR_BGR2RGB)
+    x = torch.from_numpy(rgb).float() / 255
+    x = x.permute(2, 0, 1)
+    for c in range(3):
+        x[c] = (x[c] - MEAN[c]) / STD[c]
+
+    with torch.no_grad():
+        out = model(x.unsqueeze(0))
+    scores = torch.softmax(out[0], 0)
+    return scores.tolist()
 
 
 def solve_grid(grid_img, obiect):
@@ -40,25 +65,20 @@ def solve_grid(grid_img, obiect):
     if grid_img.shape[0] != 672 or grid_img.shape[1] != 672:
         grid_img = cv2.resize(grid_img, (672, 672), interpolation=cv2.INTER_AREA)
 
-    scores = []
-    for tile in split_grid(grid_img):
-        clean = denoise(tile)
-        tile_scores = predict(clean)
-        scores.append(tile_scores[target])
-
-    # In fiecare grila sunt exact 3 patrate corecte, deci luam cele 3 cu scorul
-    # cel mai mare, nu toate care trec de un prag
     positions = []
-    for k in range(3):
-        best = -1
-        for i in range(9):
-            if i in positions:
-                continue
-            if best == -1 or scores[i] > scores[best]:
-                best = i
-        positions.append(best)
+    tiles = split_grid(grid_img)
+    for i in range(9):
+        clean = denoise(tiles[i])
+        tile_scores = predict(clean)
 
-    positions.sort()
+        best = 0
+        for j in range(len(CLASSES)):
+            if tile_scores[j] > tile_scores[best]:
+                best = j
+
+        if best == target:
+            positions.append(i)
+
     return positions
 
 
