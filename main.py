@@ -34,7 +34,7 @@ def solve_recaptcha_v2(agent):
 
     incercare = 0
     sarite = 0
-    while incercare < 6 and sarite < 5:
+    while incercare < 8 and sarite < 5:
         if agent.recaptcha_solved():
             break
         if not agent.recaptcha_grid_visible():
@@ -76,7 +76,9 @@ def solve_recaptcha_v2(agent):
                 agent.click_recaptcha_tiles(positions)
 
         agent.click_recaptcha_verify()
-        if not agent.recaptcha_solved() and agent.recaptcha_grid_visible():
+        # Dupa NEXT sau dupa o greseala Google pune singur alta grila si mergem mai departe pe ea.
+        # Cerem noi alta doar daca au ramas patrate bifate gresit
+        if not agent.recaptcha_solved() and agent.recaptcha_selection_error():
             agent.reload_recaptcha()
 
     if agent.recaptcha_solved():

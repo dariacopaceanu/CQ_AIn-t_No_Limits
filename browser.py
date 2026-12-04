@@ -155,10 +155,17 @@ class BrowserAgent:
             self.page.wait_for_timeout(400)
 
     def click_recaptcha_verify(self):
-        # Apasam butonul VERIFY (sau SKIP, daca nu am ales niciun patrat)
+        # Apasam butonul de sub grila: VERIFY, NEXT sau SKIP
         challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
         challenge_frame.locator("#recaptcha-verify-button").click()
         self.page.wait_for_timeout(2000)
+
+    def recaptcha_selection_error(self):
+        # Mesajul rosu "Please select all matching images": patratele raman bifate gresit
+        challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
+        more = challenge_frame.locator(".rc-imageselect-error-select-more").first.is_visible()
+        nothing = challenge_frame.locator(".rc-imageselect-error-select-something").first.is_visible()
+        return more or nothing
 
     def recaptcha_new_images(self):
         # La unele grile, in locul patratelor apasate apar poze noi

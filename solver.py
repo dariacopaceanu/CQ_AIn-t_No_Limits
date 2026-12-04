@@ -14,14 +14,14 @@ from torchvision import models
 from torchvision.models import detection
 from transformers import CLIPModel, CLIPProcessor
 
+from common import MEAN, STD, build_model
+
 # Ordinea trebuie sa fie aceeasi cu cea din modelul antrenat
 CLASSES = ["bicycle", "bridge", "bus", "car", "chimney", "fire hydrant",
            "motorcycle", "traffic light", "zebra crossing"]
 
 TILE = 224
 MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "grid_model.pt")
-MEAN = [0.485, 0.456, 0.406]
-STD = [0.229, 0.224, 0.225]
 
 model = None
 
@@ -135,8 +135,8 @@ def load_model():
         model = models.convnext_tiny()
         model.classifier[2] = nn.Linear(model.classifier[2].in_features, len(CLASSES))
     else:
-        model = models.resnet18()
-        model.fc = nn.Linear(model.fc.in_features, len(CLASSES))
+        # Aceeasi retea ca la antrenare, construita cu functia din common.py
+        model = build_model(len(CLASSES), pretrained=False)
     model.load_state_dict(saved["state_dict"])
     model.eval()
 
