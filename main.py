@@ -1,6 +1,6 @@
 import cv2
 from browser import BrowserAgent, solve_day_question
-from solve import solve_grid
+from solver import solve_grid
 
 
 def main():
@@ -26,17 +26,33 @@ def main():
             try:
                 agent.open(demo_links["ReCaptcha V2"], wait_ms=4000)
                 agent.open_recaptcha_grid()
-                grid_path, obiect = agent.extract_recaptcha_grid("grid_crop.png")
-                print(f"[ReCaptcha V2] Obiect cerut: '{obiect}', grilă salvată în {grid_path}")
 
-                grid_img = cv2.imread(grid_path)
-                positions = solve_grid(grid_img, obiect)
-                print(f"[ReCaptcha V2] Poziții alese de solve_grid: {positions}")
+                for incercare in range(1, 4):
+                    if agent.recaptcha_solved():
+                        break
+                    if not agent.recaptcha_grid_visible():
+                        print("[ReCaptcha V2] Nu a apărut grila, mă opresc.")
+                        break
+                    if agent.recaptcha_tile_count() != 9:
+                        print(f"[ReCaptcha V2] Încercarea {incercare}: grila nu e 3x3, cer alta.")
+                        agent.reload_recaptcha()
+                        continue
 
-                if positions:
+                    grid_path, obiect = agent.extract_recaptcha_grid("grid_crop.png")
+                    print(f"[ReCaptcha V2] Încercarea {incercare}: obiect cerut '{obiect}'")
+
+                    grid_img = cv2.imread(grid_path)
+                    positions = solve_grid(grid_img, obiect)
+                    print(f"[ReCaptcha V2] Poziții alese de solve_grid: {positions}")
+
+                    if not positions:
+                        agent.reload_recaptcha()
+                        continue
                     agent.click_recaptcha_tiles(positions)
+
+                if agent.recaptcha_solved():
                     agent.click_check()
-                    print("[ReCaptcha V2] PASS?:", agent.is_passed())
+                print("[ReCaptcha V2] PASS?:", agent.is_passed())
             except Exception as e:
                 print("[ReCaptcha V2] Eroare (posibil bifa a trecut direct fără grilă):", e)
 

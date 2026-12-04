@@ -77,9 +77,32 @@ class BrowserAgent:
     # ================= RECAPTCHA V2 (GRILĂ 3x3) =================
     def open_recaptcha_grid(self):
         """Dă click pe bifa 'I'm not a robot' ca să deschidă grila 3x3."""
+        if self.recaptcha_solved() or self.recaptcha_grid_visible():
+            return
         anchor_frame = self.page.frame_locator("iframe[title='reCAPTCHA']")
         anchor_frame.locator("#recaptcha-anchor").click()
         self.page.wait_for_timeout(3000)
+
+    def recaptcha_solved(self):
+        anchor_frame = self.page.frame_locator("iframe[title='reCAPTCHA']")
+        checked = anchor_frame.locator("#recaptcha-anchor").get_attribute("aria-checked")
+        return checked == "true"
+
+    def recaptcha_grid_visible(self):
+        challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
+        try:
+            return challenge_frame.locator("td.rc-imageselect-tile").first.is_visible()
+        except Exception:
+            return False
+
+    def recaptcha_tile_count(self):
+        challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
+        return challenge_frame.locator("td.rc-imageselect-tile").count()
+
+    def reload_recaptcha(self):
+        challenge_frame = self.page.frame_locator("iframe[src*='bframe']")
+        challenge_frame.locator("#recaptcha-reload-button").click()
+        self.page.wait_for_timeout(2500)
 
     def extract_recaptcha_grid(self, out_path="grid_crop.png"):
         """
@@ -113,7 +136,7 @@ class BrowserAgent:
         self.click_check()
 
     def click_check(self):
-        self.page.locator("button:has-text('Check')").first.click()
+        self.page.locator("button:has-text('Check')").first.click(timeout=5000)
         self.page.wait_for_timeout(2000)
 
     def rotate_step(self, direction="right", times=1):
@@ -133,7 +156,7 @@ class BrowserAgent:
     # ================= VERIFICARE REZULTAT =================
     def is_passed(self):
         text = self.page.locator("body").inner_text().lower()
-        return "passed" in text or "success" in text
+        return "captcha is passed successfully" in text
 
     def close(self):
         self.browser.close()

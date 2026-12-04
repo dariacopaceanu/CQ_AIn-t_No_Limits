@@ -14,6 +14,8 @@ CLASSES = ["bicycle", "bridge", "bus", "car", "chimney", "fire hydrant",
 
 def find_object(text):
     text = text.lower()
+    if "crosswalk" in text:
+        return "zebra crossing"
     for name in CLASSES:
         if name in text:
             return name
@@ -70,7 +72,9 @@ def main():
         print("Nu pot citi poza:", sys.argv[1])
         return
 
-    print(solve_grid(grid, sys.argv[2]))
+    # Luam toate cuvintele de dupa poza, ca sa mearga si fara ghilimele
+    obiect = " ".join(sys.argv[2:])
+    print(solve_grid(grid, obiect))
 
 
 if __name__ == "__main__":
